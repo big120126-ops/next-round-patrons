@@ -23,7 +23,19 @@ export function validName(value) {
 }
 
 async function readJson(response, label, maxBytes) {
-  if (!response.ok) { await response.body?.cancel(); fail(`${label}: HTTP ${response.status}`); }
+  if (!response.ok) {
+    // 400 系は Patreon のエラー種別と問題の引数名だけを出す（本文・detail は個人情報を含み得るので出さない）。
+    let hint = '';
+    if (response.status >= 400 && response.status < 500 && response.body) {
+      try {
+        const text = await response.text();
+        const errors = text.length <= 16384 ? JSON.parse(text)?.errors : null;
+        if (Array.isArray(errors)) hint = errors.slice(0, 3).map(e =>
+          [e?.code_name, e?.source?.parameter].filter(v => typeof v === 'string').join('@')).join(',').replace(/[^A-Za-z0-9_\[\]@,.-]/g, '').slice(0, 200);
+      } catch {}
+    } else await response.body?.cancel();
+    fail(`${label}: HTTP ${response.status}${hint ? ` (${hint})` : ''}`);
+  }
   if (!response.body) fail(`${label}: 本文がありません`);
   const reader = response.body.getReader();
   const chunks = []; let size = 0;
