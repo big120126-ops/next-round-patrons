@@ -30,8 +30,10 @@ async function readJson(response, label, maxBytes) {
       try {
         const text = await response.text();
         const errors = text.length <= 16384 ? JSON.parse(text)?.errors : null;
+        // detail は英数字と記号だけ・@ を含まない・短いものに限って出す（引数の誤りの説明。個人情報は含まない形に限定）。
+        const safe = v => typeof v === 'string' && v.length <= 200 && /^[ -~]*$/.test(v) && !v.includes('@') ? v : '';
         if (Array.isArray(errors)) hint = errors.slice(0, 3).map(e =>
-          [e?.code_name, e?.source?.parameter].filter(v => typeof v === 'string').join('@')).join(',').replace(/[^A-Za-z0-9_\[\]@,.-]/g, '').slice(0, 200);
+          [e?.code_name, e?.source?.parameter, safe(e?.detail)].filter(v => typeof v === 'string' && v).join(' | ')).join(' ; ').slice(0, 400);
       } catch {}
     } else await response.body?.cancel();
     fail(`${label}: HTTP ${response.status}${hint ? ` (${hint})` : ''}`);
@@ -111,7 +113,8 @@ async function getMembers(token, enabled, request) {
     'fields[member]': enabled ? 'patron_status,last_charge_status,currently_entitled_amount_cents,is_free_trial,is_gifted' : 'patron_status',
     'fields[tier]': 'amount_cents', 'page[count]': '100' });
   // include=user の既定属性に本名/メール等を含ませない。IDとtypeは常に返る。
-  if (enabled) query.set('fields[user]', '');
+  // user の関連 ID だけが要る。空の fields[user] は Patreon が 400（ParameterInvalidOnType）にするので、個人情報でない真偽値 1 つを指定する。
+  if (enabled) query.set('fields[user]', 'is_email_verified');
   const firstUrl = `https://www.patreon.com${pathname}?${query}`;
   let url = firstUrl, expectedTotal;
   const members = [], tierCents = new Map(), seenPages = new Set(), seenMembers = new Set();
